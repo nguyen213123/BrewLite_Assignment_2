@@ -68,11 +68,11 @@ export abstract class InventoryPort {
 }
 export abstract class PromotionsPort {
   abstract validate(userId: string, input: Api.PromotionValidationRequest): Promise<Api.PromotionValidation>;
-  listActive?(): Promise<ActivePromotion[]>;
+  listActive?(userId?: string): Promise<ActivePromotion[]>;
 }
 export abstract class PromotionRulesPort {
-  abstract price(tx: Tx, code: string | undefined, subtotal: number): Promise<PromotionSnapshot>;
-  abstract reserve(tx: Tx, promotionId: string): Promise<void>;
+  abstract price(tx: Tx, code: string | undefined, subtotal: number, userId?: string, excludeOrderId?: string): Promise<PromotionSnapshot>;
+  abstract reserve(tx: Tx, promotionId: string, userId?: string, excludeOrderId?: string): Promise<void>;
   abstract release(tx: Tx, promotionId: string): Promise<void>;
 }
 export abstract class LoyaltyPort {

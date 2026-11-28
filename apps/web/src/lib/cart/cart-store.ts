@@ -10,6 +10,58 @@ export const MAX_QTY = 99;
 export const MAX_LINES = 50;
 export const MAX_TOPPINGS = 10;
 
+const AUTH_USER_STORAGE_KEY = 'brewlite_user';
+export const CART_STORAGE_PREFIX = 'brewlite-cart';
+
+export type CartOwnerUser = { id: string; role?: string } | null;
+
+export function getCartStorageKey(user?: CartOwnerUser): string {
+  if (!user) return '';
+  if (user.role && user.role !== 'CUSTOMER') return '';
+  return `${CART_STORAGE_PREFIX}:user:${user.id}`;
+}
+
+function readCurrentAuthUser(): CartOwnerUser {
+  if (typeof window === 'undefined' || !window.sessionStorage) return null;
+  try {
+    const raw = window.sessionStorage.getItem(AUTH_USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { id?: unknown; role?: unknown } | null;
+    if (parsed && typeof parsed.id === 'string' && parsed.id.length > 0) {
+      return { id: parsed.id, role: typeof parsed.role === 'string' ? parsed.role : undefined };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function getActiveCartStorageKey(): string {
+  return getCartStorageKey(readCurrentAuthUser());
+}
+
+type PersistedCartPayload = {
+  state?: { lines?: CartLine[]; settledOrders?: string[] };
+  version?: number;
+};
+
+function readPersistedCart(storageKey: string): { lines: CartLine[]; settledOrders: string[] } {
+  if (!storageKey || typeof window === 'undefined' || !window.localStorage) {
+    return { lines: [], settledOrders: [] };
+  }
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return { lines: [], settledOrders: [] };
+    const parsed = JSON.parse(raw) as PersistedCartPayload | null;
+    const rawLines = Array.isArray(parsed?.state?.lines) ? parsed.state.lines : [];
+    const lines = rawLines.map((l) => ({ ...l, id: l.id || generateLineId() }));
+    const settledOrders = Array.isArray(parsed?.state?.settledOrders) ? parsed.state.settledOrders : [];
+    return { lines, settledOrders };
+  } catch {
+    return { lines: [], settledOrders: [] };
+  }
+}
+
 export type CartTopping = { id: string; name: string; price: number };
 
 /** Dòng giỏ hàng. Giá chỉ để hiển thị; server luôn tính lại (quote/order). */
@@ -34,7 +86,7 @@ export type AddItemInput = Omit<CartLine, 'key' | 'qty' | 'id'> & {
 
 export type AddItemResult =
   | { ok: true; capped: boolean; message?: string }
-  | { ok: false; reason: 'MAX_LINES' | 'MAX_TOPPINGS' | 'INVALID'; message?: string };
+  | { ok: false; reason: 'MAX_LINES' | 'MAX_TOPPINGS' | 'INVALID' | 'UNAUTHENTICATED'; message?: string };
 
 export type PurchasedLine = {
   key: string;
@@ -132,6 +184,23 @@ export const useCartStore = create<CartState>()(
         }));
       },
       addItem: (input) => {
+        if (typeof window !== 'undefined' && window.sessionStorage) {
+          const currentUser = readCurrentAuthUser();
+          if (!currentUser) {
+            return {
+              ok: false,
+              reason: 'UNAUTHENTICATED',
+              message: 'Vui lòng đăng nhập tài khoản Khách hàng để thêm vào giỏ hàng.',
+            };
+          }
+          if (currentUser.role && currentUser.role !== 'CUSTOMER') {
+            return {
+              ok: false,
+              reason: 'UNAUTHENTICATED',
+              message: 'Chỉ tài khoản Khách hàng (CUSTOMER) mới được thêm vào giỏ hàng.',
+            };
+          }
+        }
         const toppings = (input.toppings ?? []).filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i);
         if (toppings.length > MAX_TOPPINGS) {
           return { ok: false, reason: 'MAX_TOPPINGS', message: `Mỗi món tối đa ${MAX_TOPPINGS} topping.` };
@@ -267,11 +336,24 @@ export const useCartStore = create<CartState>()(
       clear: () => set({ lines: [] }),
     }),
     {
-      name: 'brewlite-cart',
+      name: CART_STORAGE_PREFIX,
       version: 2,
       storage: createJSONStorage(() => {
         if (typeof window !== 'undefined' && window.localStorage) {
-          return window.localStorage;
+          return {
+            getItem: () => {
+              const key = getActiveCartStorageKey();
+              return key ? window.localStorage.getItem(key) : null;
+            },
+            setItem: (_name: string, val: string) => {
+              const key = getActiveCartStorageKey();
+              if (key) window.localStorage.setItem(key, val);
+            },
+            removeItem: () => {
+              const key = getActiveCartStorageKey();
+              if (key) window.localStorage.removeItem(key);
+            },
+          };
         }
         const memoryMap = new Map<string, string>();
         return {
@@ -300,6 +382,24 @@ export const useCartStore = create<CartState>()(
     },
   ),
 );
+
+/** Đồng bộ giỏ hàng khi đăng nhập / đăng xuất / đổi tài khoản (chỉ lưu theo userId CUSTOMER). */
+export function syncCartWithAuth(explicitUser?: CartOwnerUser): void {
+  const user = explicitUser !== undefined ? explicitUser : readCurrentAuthUser();
+  if (!user || (user.role && user.role !== 'CUSTOMER')) {
+    useCartStore.setState({ lines: [], settledOrders: [] });
+    return;
+  }
+
+  const targetKey = getCartStorageKey(user);
+  useCartStore.setState(readPersistedCart(targetKey));
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('brewlite-auth-change', () => {
+    syncCartWithAuth();
+  });
+}
 
 /** Tránh lệch SSR/client: chỉ hiển thị dữ liệu giỏ sau khi đã hydrate từ localStorage. */
 export function useCartHydrated(): boolean {

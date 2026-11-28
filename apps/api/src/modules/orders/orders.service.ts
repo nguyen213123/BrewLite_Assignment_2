@@ -40,10 +40,10 @@ export class OrdersService implements OrdersPort {
   ) {}
 
   // Preview only: no order, no stock hold and no promotion counter change (business-rules §2.7).
-  async quote(_userId: string, input: Api.OrderRequest): Promise<Api.Quote> {
+  async quote(userId: string, input: Api.OrderRequest): Promise<Api.Quote> {
     const items = normalizeCartItems(input.items);
     return this.unitOfWork.run(async tx => {
-      const { quote } = await this.priceCart(tx, items, input.promotionCode);
+      const { quote } = await this.priceCart(tx, items, input.promotionCode, userId);
       await this.inventory.check(tx, items);
       return quote;
     });
@@ -62,8 +62,8 @@ export class OrdersService implements OrdersPort {
         httpStatus: 201,
       },
       async tx => {
-        const { quote, promo } = await this.priceCart(tx, items, input.promotionCode);
-        if (promo.promotionId) await this.promotions.reserve(tx, promo.promotionId);
+        const { quote, promo } = await this.priceCart(tx, items, input.promotionCode, userId);
+        if (promo.promotionId) await this.promotions.reserve(tx, promo.promotionId, userId);
         const order = await tx.order.create({
           data: {
             code: generateOrderCode(),
@@ -530,10 +530,11 @@ export class OrdersService implements OrdersPort {
     tx: Tx,
     items: Api.CartItem[],
     promotionCode: string | undefined,
+    userId?: string,
   ): Promise<{ quote: Api.Quote; promo: PromotionSnapshot }> {
     const resolved = await this.catalog.resolve(tx, items);
     const subtotal = buildQuote(resolved, { promotionId: null, promotionCode: null, discount: 0 }).subtotal;
-    const promo = await this.promotions.price(tx, promotionCode, subtotal);
+    const promo = await this.promotions.price(tx, promotionCode, subtotal, userId);
     return { quote: buildQuote(resolved, promo), promo };
   }
 }

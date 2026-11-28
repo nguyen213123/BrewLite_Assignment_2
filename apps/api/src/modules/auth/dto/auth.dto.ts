@@ -90,6 +90,10 @@ export class AdminCreatePromotionDto {
   endsAt!: string;
 }
 export class AdminUpdatePromotionDto {
-  @IsBoolean()
-  active!: boolean;
+  @ValidateIf(ifDefined) @IsBoolean()
+  active?: boolean;
+  @ValidateIf(ifDefined) @IsDateString()
+  startsAt?: string;
+  @ValidateIf(ifDefined) @IsDateString()
+  endsAt?: string;
 }

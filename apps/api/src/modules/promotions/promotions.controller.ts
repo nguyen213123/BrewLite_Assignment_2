@@ -10,8 +10,8 @@ import { ValidatePromotionDto } from './dto/promotion.dto';
 export class PromotionsController {
   constructor(private readonly promotions: PromotionsPort) {}
   @Get()
-  list(@Query() _query: EmptyQueryDto) {
-    return this.promotions.listActive ? this.promotions.listActive() : [];
+  list(@CurrentUser() user: CurrentUserData, @Query() _query: EmptyQueryDto) {
+    return this.promotions.listActive ? this.promotions.listActive(user.id) : [];
   }
   @Post('validate') @HttpCode(200)
   validate(@CurrentUser() user: CurrentUserData, @Body() input: ValidatePromotionDto, @Query() _query: EmptyQueryDto) {

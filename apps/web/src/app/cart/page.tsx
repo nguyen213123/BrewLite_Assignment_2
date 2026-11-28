@@ -1,6 +1,12 @@
 'use client';
 
+import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import {
+  subscribeAuth,
+  getAuthSnapshot,
+  getAuthServerSnapshot,
+} from '@/lib/auth';
 import {
   useCartStore,
   useCartHydrated,
@@ -13,8 +19,63 @@ import { formatVnd } from '@/components/payments/payment-api';
 import { ProductImage } from '@/components/product-image';
 
 export default function CartPage() {
+  const user = useSyncExternalStore(subscribeAuth, getAuthSnapshot, getAuthServerSnapshot);
   const { lines, setQty, toggleSelect, setAllSelected, removeItem, clear } = useCartStore();
   const hydrated = useCartHydrated();
+
+  if (!user) {
+    return (
+      <main className="mx-auto max-w-5xl px-6 py-12">
+        <div className="mx-auto max-w-lg rounded-2xl border border-[#e2d2b8] bg-[#efe5d4] p-10 text-center shadow-xs">
+          <div className="mx-auto grid size-14 place-items-center rounded-full bg-[#cbe8d3] text-2xl">
+            🔒
+          </div>
+          <p className="eyebrow mt-4">BrewLite Mộc Vị / Giỏ hàng</p>
+          <h1 className="mt-2 text-2xl font-extrabold text-[#4a2e20]">Cần đăng nhập</h1>
+          <p className="mt-2 text-sm text-[#7a6254]">
+            Vui lòng đăng nhập tài khoản Khách hàng để thêm sản phẩm và xem giỏ hàng của riêng bạn.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link
+              href="/login"
+              className="rounded-full bg-[#6d4c3d] px-6 py-2.5 text-xs font-bold text-white transition hover:bg-[#563a2d]"
+            >
+              Đăng nhập
+            </Link>
+            <Link
+              href="/register"
+              className="rounded-full border-2 border-[#6d4c3d] bg-white px-5 py-2.5 text-xs font-bold text-[#4a2e20] transition hover:bg-[#6d4c3d] hover:text-white"
+            >
+              Đăng ký tài khoản
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (user.role !== 'CUSTOMER') {
+    return (
+      <main className="mx-auto max-w-5xl px-6 py-12">
+        <div
+          role="alert"
+          className="mx-auto max-w-lg rounded-2xl border border-[#e5b8b8] bg-[#fbeaea] p-10 text-center shadow-xs"
+        >
+          <p className="eyebrow text-[#9b2c2c]">403 FORBIDDEN</p>
+          <h1 className="mt-2 text-2xl font-extrabold text-[#9b2c2c]">Chỉ dành cho Khách hàng (CUSTOMER)</h1>
+          <p className="mt-2 text-sm text-[#7a6254]">
+            Giỏ hàng và đặt món chỉ áp dụng cho tài khoản Khách hàng. Vai trò hiện tại của bạn là <strong>{user.role}</strong>.
+          </p>
+          <Link
+            href={user.role === 'ADMIN' ? '/admin' : '/staff'}
+            className="mt-6 inline-block rounded-full bg-[#6d4c3d] px-6 py-2.5 text-xs font-bold text-white transition hover:bg-[#563a2d]"
+          >
+            {user.role === 'ADMIN' ? 'Về Trang Quản Trị →' : 'Về Quầy Pha Chế →'}
+          </Link>
+        </div>
+      </main>
+    );
+  }
 
   const selectedLines = lines.filter((l) => l.selected !== false);
   const allSelected = lines.length > 0 && selectedLines.length === lines.length;

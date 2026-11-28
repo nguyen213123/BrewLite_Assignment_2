@@ -366,15 +366,27 @@ export class AdminService {
   }
 
   async updatePromotion(id: string, input: AdminUpdatePromotionDto) {
+    if (input.active === undefined && input.startsAt === undefined && input.endsAt === undefined) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Cần cung cấp trạng thái hoặc thời gian hiệu lực để cập nhật');
+    }
+
     const existing = await this.prisma.promotion.findUnique({ where: { id } });
     if (!existing) {
       throw new ApiError(404, 'PROMOTION_NOT_FOUND', 'Không tìm thấy mã khuyến mãi');
     }
 
+    const nextStartsAt = input.startsAt !== undefined ? new Date(input.startsAt) : existing.startsAt;
+    const nextEndsAt = input.endsAt !== undefined ? new Date(input.endsAt) : existing.endsAt;
+    if (nextEndsAt <= nextStartsAt) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Thời gian kết thúc phải sau thời gian bắt đầu');
+    }
+
     const updated = await this.prisma.promotion.update({
       where: { id },
       data: {
-        active: input.active,
+        ...(input.active !== undefined ? { active: input.active } : {}),
+        ...(input.startsAt !== undefined ? { startsAt: nextStartsAt } : {}),
+        ...(input.endsAt !== undefined ? { endsAt: nextEndsAt } : {}),
         version: { increment: 1 },
       },
     });
@@ -383,6 +395,8 @@ export class AdminService {
       id: updated.id,
       code: updated.code,
       active: updated.active,
+      startsAt: updated.startsAt.toISOString(),
+      endsAt: updated.endsAt.toISOString(),
       version: updated.version,
     };
   }
