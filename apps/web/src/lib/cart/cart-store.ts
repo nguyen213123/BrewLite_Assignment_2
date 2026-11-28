@@ -341,7 +341,7 @@ export const useCartStore = create<CartState>()(
       storage: createJSONStorage(() => {
         if (typeof window !== 'undefined' && window.localStorage) {
           return {
-            getItem: (_name: string) => {
+            getItem: () => {
               const key = getActiveCartStorageKey();
               return key ? window.localStorage.getItem(key) : null;
             },
@@ -349,7 +349,7 @@ export const useCartStore = create<CartState>()(
               const key = getActiveCartStorageKey();
               if (key) window.localStorage.setItem(key, val);
             },
-            removeItem: (_name: string) => {
+            removeItem: () => {
               const key = getActiveCartStorageKey();
               if (key) window.localStorage.removeItem(key);
             },

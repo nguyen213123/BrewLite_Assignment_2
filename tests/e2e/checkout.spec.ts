@@ -37,34 +37,17 @@ test.describe('End-to-End Checkout Flow (Task 4.4 / Issue #20)', () => {
       await sizeButtons.first().click();
     }
 
-    // Bấm thêm vào giỏ hàng
+    // Chưa đăng nhập: bấm thêm vào giỏ hàng sẽ bị chặn và yêu cầu đăng nhập
     const addToCartButton = page.locator('button:has-text("Thêm vào giỏ hàng")');
     await expect(addToCartButton).toBeEnabled();
     await addToCartButton.click();
+    await expect(page.locator('text=Vui lòng đăng nhập')).toBeVisible({ timeout: 5000 });
 
-    // Xác nhận thông báo đã thêm món vào giỏ
-    await expect(page.locator('text=Đã thêm vào giỏ hàng.')).toBeVisible({ timeout: 5000 });
-
-    // -------------------------------------------------------------------------
-    // 3. Giỏ hàng (Cart Page)
-    // -------------------------------------------------------------------------
-    await page.goto('/cart');
-    await expect(page.locator('h1')).toContainText('Đồ Uống Của Bạn');
-    await expect(page.locator(`text=${productName}`).first()).toBeVisible();
-
-    // Tiếp tục chuyển sang trang thanh toán
-    const proceedCheckoutLink = page.locator('a:has-text("Tiếp tục thanh toán")');
-    await expect(proceedCheckoutLink).toBeVisible();
-    await proceedCheckoutLink.click();
-
-    await expect(page).toHaveURL('/checkout');
+    const productUrl = page.url();
 
     // -------------------------------------------------------------------------
-    // 4. Đăng ký tài khoản khách hàng mới (Register Customer)
+    // 3. Đăng ký tài khoản khách hàng mới (Register Customer)
     // -------------------------------------------------------------------------
-    // Khi chưa đăng nhập, trang checkout yêu cầu đăng nhập
-    await expect(page.locator('text=Đăng nhập để tạo đơn.')).toBeVisible({ timeout: 5000 });
-
     await page.goto('/register');
     await expect(page.locator('h1')).toContainText('Đăng ký tài khoản');
 
@@ -77,9 +60,31 @@ test.describe('End-to-End Checkout Flow (Task 4.4 / Issue #20)', () => {
     await page.waitForURL('/', { timeout: 10000 });
 
     // -------------------------------------------------------------------------
-    // 5. Quay lại giỏ hàng và Đặt đơn (Place Order)
+    // 4. Quay lại trang chi tiết sản phẩm, thêm vào giỏ hàng & sang /cart -> /checkout
     // -------------------------------------------------------------------------
-    await page.goto('/checkout');
+    await page.goto(productUrl);
+    await expect(page.locator('h1')).toContainText(productName);
+    const loggedInSizeButtons = page.locator('fieldset').first().locator('button, input[type="radio"]');
+    if ((await loggedInSizeButtons.count()) > 0) {
+      await loggedInSizeButtons.first().click();
+    }
+    await expect(addToCartButton).toBeEnabled();
+    await addToCartButton.click();
+    await expect(page.locator('text=Đã thêm vào giỏ hàng.')).toBeVisible({ timeout: 5000 });
+
+    await page.goto('/cart');
+    await expect(page.locator('h1')).toContainText('Đồ Uống Của Bạn');
+    await expect(page.locator(`text=${productName}`).first()).toBeVisible();
+
+    const proceedCheckoutLink = page.locator('a:has-text("Tiếp tục thanh toán")');
+    await expect(proceedCheckoutLink).toBeVisible();
+    await proceedCheckoutLink.click();
+
+    await expect(page).toHaveURL('/checkout');
+
+    // -------------------------------------------------------------------------
+    // 5. Đặt đơn (Place Order)
+    // -------------------------------------------------------------------------
 
     // Kiểm tra thông tin báo giá và danh sách món trong đơn
     const placeOrderButton = page.locator('button:has-text("Đặt đơn & Tiếp tục thanh toán")');
