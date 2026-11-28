@@ -303,7 +303,7 @@ export class PaymentsController {
     if (!this.stripe) {
       throw new ApiError(500, 'GATEWAY_ERROR', 'Cổng thanh toán Stripe chưa được cấu hình');
     }
-
+// tao phien stripe
     return this.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${order.id}::uuid FOR UPDATE`;
       const current = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: { include: { toppings: true } } } });

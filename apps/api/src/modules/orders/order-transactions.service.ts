@@ -106,9 +106,9 @@ export class OrderTransactionsService implements OrderTransactionsPort {
     if (changed.count !== 1) throw versionConflict();
 
     if (order.promotionId) {
-      // Re-validate the code (active window, minSubtotal, uses left) but keep the stored discount and total.
-      await this.promotions.price(tx, order.promotionCode ?? undefined, order.subtotal);
-      await this.promotions.reserve(tx, order.promotionId);
+      // Re-validate the code (active window, minSubtotal, uses left, per-user single-use) while excluding this order itself.
+      await this.promotions.price(tx, order.promotionCode ?? undefined, order.subtotal, order.userId, order.id);
+      await this.promotions.reserve(tx, order.promotionId, order.userId, order.id);
     }
     await this.inventory.reserve(
       tx,

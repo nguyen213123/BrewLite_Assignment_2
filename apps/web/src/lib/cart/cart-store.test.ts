@@ -3,6 +3,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { createJSONStorage } from 'zustand/middleware';
 import {
   MAX_QTY,
+  getCartStorageKey,
   lineKey,
   lineTotal,
   lineUnitPrice,
@@ -497,5 +498,17 @@ describe('Review PR #5: không tái sử dụng ID dòng giỏ', () => {
 
     useCartStore.getState().settleOrder('order-1', snapshot);
     assert.equal(lines()[0].qty, 3, 'Replay sau reload không được trừ lần hai');
+  });
+
+  it('tách khóa lưu giỏ hàng riêng theo từng userId (CUSTOMER) và chặn chưa đăng nhập / STAFF / ADMIN', () => {
+    assert.equal(getCartStorageKey(null), '');
+    assert.equal(getCartStorageKey({ id: 'u1', role: 'CUSTOMER' }), 'brewlite-cart:user:u1');
+    assert.equal(getCartStorageKey({ id: 'u2', role: 'CUSTOMER' }), 'brewlite-cart:user:u2');
+    assert.notEqual(
+      getCartStorageKey({ id: 'u1', role: 'CUSTOMER' }),
+      getCartStorageKey({ id: 'u2', role: 'CUSTOMER' }),
+    );
+    assert.equal(getCartStorageKey({ id: 's1', role: 'STAFF' }), '');
+    assert.equal(getCartStorageKey({ id: 'a1', role: 'ADMIN' }), '');
   });
 });

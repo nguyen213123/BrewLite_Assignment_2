@@ -29,6 +29,8 @@ type DbPromotion = {
   maxDiscount: number | null;
   maxUses: number | null;
   usedCount: number;
+  startsAt?: string;
+  endsAt?: string;
 };
 
 const DEFAULT_PROMOTIONS: DbPromotion[] = [
@@ -40,6 +42,8 @@ const DEFAULT_PROMOTIONS: DbPromotion[] = [
     maxDiscount: null,
     maxUses: null,
     usedCount: 0,
+    startsAt: '2026-01-01T00:00:00.000Z',
+    endsAt: '2030-01-01T00:00:00.000Z',
   },
   {
     code: 'SAVE10',
@@ -49,6 +53,8 @@ const DEFAULT_PROMOTIONS: DbPromotion[] = [
     maxDiscount: 30000,
     maxUses: 100,
     usedCount: 0,
+    startsAt: '2026-01-01T00:00:00.000Z',
+    endsAt: '2030-01-01T00:00:00.000Z',
   },
 ];
 
@@ -102,6 +108,32 @@ function formatPromoCondition(promo: DbPromotion): string {
     return `${minText} · Còn ${remaining} lượt`;
   }
   return minText;
+}
+
+function formatVoucherDateTime(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatVoucherExpiry(endsAt?: string): { text: string; urgent: boolean } | null {
+  if (!endsAt) return null;
+  const endMs = Date.parse(endsAt);
+  if (!Number.isFinite(endMs)) return null;
+  const diffMs = endMs - Date.now();
+  if (diffMs <= 0) return { text: 'Đã hết hạn', urgent: true };
+  const hours = Math.ceil(diffMs / (1000 * 60 * 60));
+  if (hours <= 24) return { text: `Sắp hết hạn · Còn ${hours} giờ`, urgent: true };
+  const days = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  if (days <= 7) return { text: `Hết hạn trong: Còn ${days} ngày`, urgent: true };
+  return { text: `HSD: ${formatVoucherDateTime(endsAt)}`, urgent: false };
+}
+
+function getVoucherUsagePercent(promo: DbPromotion): number | null {
+  if (promo.maxUses === null || promo.maxUses <= 0) return null;
+  return Math.min(100, Math.round((promo.usedCount / promo.maxUses) * 100));
 }
 
 export default function Checkout({ initialOrderId }: { initialOrderId?: string }) {
@@ -159,6 +191,7 @@ function UserCheckout({ user, initialOrderId }: { user: User; initialOrderId?: s
   const [promo, setPromo] = useState('');
   const [promoInput, setPromoInput] = useState('');
   const [vouchers, setVouchers] = useState<DbPromotion[]>(DEFAULT_PROMOTIONS);
+  const [detailVoucher, setDetailVoucher] = useState<DbPromotion | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loyaltyError, setLoyaltyError] = useState(false);
@@ -813,6 +846,8 @@ function UserCheckout({ user, initialOrderId }: { user: User; initialOrderId?: s
                     const eligible = estimatedSubtotal >= v.minSubtotal;
                     const selected = activePromo === v.code;
                     const estSave = computePromoDiscount(v, estimatedSubtotal);
+                    const expiry = formatVoucherExpiry(v.endsAt);
+                    const usedPct = getVoucherUsagePercent(v);
                     return (
                       <div
                         key={v.code}
@@ -845,6 +880,34 @@ function UserCheckout({ user, initialOrderId }: { user: User; initialOrderId?: s
                               </span>
                             )}
                           </p>
+                          {usedPct !== null && (
+                            <div className="mt-1.5 flex items-center gap-2">
+                              <div className="h-1.5 w-28 overflow-hidden rounded-full bg-[#e8dcc8]">
+                                <div
+                                  className={`h-full rounded-full ${usedPct >= 75 ? 'bg-red-500' : 'bg-[#6d4c3d]'}`}
+                                  style={{ width: `${Math.max(4, usedPct)}%` }}
+                                />
+                              </div>
+                              <span className={`text-[11px] font-semibold ${usedPct >= 75 ? 'text-red-600' : 'text-[#7a6254]'}`}>
+                                {usedPct >= 75 ? `Đang hết nhanh (${usedPct}%)` : `Đã dùng ${usedPct}%`}
+                              </span>
+                            </div>
+                          )}
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                            {expiry && (
+                              <span className={expiry.urgent ? 'font-bold text-red-600' : 'text-[#7a6254]'}>
+                                🕒 {expiry.text}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDetailVoucher(v)}
+                              className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold text-[#2563eb] underline hover:text-[#1d4ed8]"
+                              style={{ margin: 0, padding: 0, background: 'transparent', border: 'none' }}
+                            >
+                              Điều kiện
+                            </button>
+                          </div>
                         </div>
 
                         <button
@@ -871,6 +934,113 @@ function UserCheckout({ user, initialOrderId }: { user: User; initialOrderId?: s
                     );
                   })}
                 </div>
+
+                {detailVoucher && (
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Chi tiết Mã giảm giá"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                    onClick={() => setDetailVoucher(null)}
+                  >
+                    <div
+                      className="w-full max-w-md overflow-hidden rounded-2xl border border-[#decbb4] bg-white text-[#4a2e20] shadow-xl"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-between border-b border-[#e2d2b8] bg-[#efe5d4] px-5 py-3.5">
+                        <h4 className="m-0 text-base font-extrabold text-[#4a2e20]">
+                          🎟️ Chi tiết Mã giảm giá
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => setDetailVoucher(null)}
+                          className="rounded-full px-2 py-0.5 text-sm font-bold text-[#7a6254] hover:bg-white"
+                          style={{ margin: 0, background: 'transparent', border: 'none', color: '#4a2e20' }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      <div className="space-y-4 p-5 text-sm">
+                        <div className="rounded-xl border border-[#decbb4] bg-[#faf6ec] p-3.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-md bg-[#6d4c3d] px-2.5 py-0.5 font-mono text-xs font-extrabold text-white">
+                              {detailVoucher.code}
+                            </span>
+                            <span className="font-extrabold text-[#4a2e20]">
+                              {formatPromoTitle(detailVoucher)}
+                            </span>
+                          </div>
+                          <p className="m-0 mt-1 text-xs text-[#7a6254]">
+                            {formatPromoCondition(detailVoucher)}
+                          </p>
+                          {getVoucherUsagePercent(detailVoucher) !== null && (
+                            <div className="mt-2 flex items-center gap-2">
+                              <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#e8dcc8]">
+                                <div
+                                  className="h-full rounded-full bg-[#6d4c3d]"
+                                  style={{ width: `${Math.max(4, getVoucherUsagePercent(detailVoucher) ?? 0)}%` }}
+                                />
+                              </div>
+                              <span className="text-xs font-bold text-[#6d4c3d]">
+                                {detailVoucher.usedCount}/{detailVoucher.maxUses} lượt
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <p className="m-0 text-xs font-extrabold uppercase tracking-wide text-[#7a6254]">
+                            Hạn sử dụng mã
+                          </p>
+                          <p className="m-0 mt-1 font-semibold text-[#4a2e20]">
+                            {formatVoucherDateTime(detailVoucher.startsAt)} – {formatVoucherDateTime(detailVoucher.endsAt)}
+                          </p>
+                          {formatVoucherExpiry(detailVoucher.endsAt) && (
+                            <p className={`m-0 mt-0.5 text-xs ${formatVoucherExpiry(detailVoucher.endsAt)?.urgent ? 'font-bold text-red-600' : 'text-[#7a6254]'}`}>
+                              {formatVoucherExpiry(detailVoucher.endsAt)?.text}
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <p className="m-0 text-xs font-extrabold uppercase tracking-wide text-[#7a6254]">
+                            Ưu đãi &amp; Điều kiện áp dụng
+                          </p>
+                          <ul className="m-0 mt-1.5 list-disc space-y-1 pl-5 text-xs text-[#5c4033]">
+                            <li>{formatPromoTitle(detailVoucher)} cho đơn từ {formatVnd(detailVoucher.minSubtotal)}.</li>
+                            <li>Mỗi tài khoản chỉ được sử dụng mã này <strong>1 lần</strong> (nếu đơn bị hủy hoặc thanh toán lỗi sẽ được hoàn lượt).</li>
+                            <li>Áp dụng cho tất cả món nước &amp; phương thức thanh toán (Ví/Thẻ Mock, VNPay, Stripe).</li>
+                          </ul>
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end gap-2 border-t border-[#e2d2b8] bg-[#faf6ec] px-5 py-3">
+                        {estimatedSubtotal >= detailVoucher.minSubtotal && activePromo !== detailVoucher.code && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setError('');
+                              setPromo(detailVoucher.code);
+                              setPromoInput(detailVoucher.code);
+                              setDetailVoucher(null);
+                            }}
+                            style={{ margin: 0, padding: '8px 16px', fontSize: '12px', background: '#2d6a4f', color: '#fff', border: 'none' }}
+                          >
+                            Áp dụng mã này
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setDetailVoucher(null)}
+                          style={{ margin: 0, padding: '8px 18px', fontSize: '12px', background: '#6d4c3d', color: '#fff', border: 'none' }}
+                        >
+                          Đồng ý
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="mt-4 border-t border-[#decbb4] pt-3">
                   <p className="m-0 mb-2 text-xs font-bold text-[#7a6254]">

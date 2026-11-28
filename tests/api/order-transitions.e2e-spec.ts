@@ -210,8 +210,8 @@ describe('OrderTransactionsService.prepareRetry (PAYMENT_FAILED -> PENDING)', ()
     const result = await db.transitions.prepareRetry(db.tx, db.snapshot() as unknown as StoredOrder);
     expect(result).toMatchObject({ status: 'PENDING', reservationStatus: 'HELD', version: 3, subtotal: 120000, discount: 12000, total: 108000 });
     expect(db.inventory.reserve).toHaveBeenCalledWith(db.tx, ORDER, [{ productId: PRODUCT, size: 'M', qty: 2, toppingIds: [] }]);
-    expect(db.promotions.price).toHaveBeenCalledWith(db.tx, 'SAVE10', 120000);
-    expect(db.promotions.reserve).toHaveBeenCalledWith(db.tx, 'p1');
+    expect(db.promotions.price).toHaveBeenCalledWith(db.tx, 'SAVE10', 120000, OWNER, ORDER);
+    expect(db.promotions.reserve).toHaveBeenCalledWith(db.tx, 'p1', OWNER, ORDER);
     expect(db.events).toEqual([{ orderId: ORDER, actorUserId: OWNER, fromStatus: 'PAYMENT_FAILED', toStatus: 'PENDING', orderVersion: 3 }]);
   });
 
