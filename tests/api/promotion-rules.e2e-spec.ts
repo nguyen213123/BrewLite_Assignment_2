@@ -63,15 +63,34 @@ describe('Issue #14 — PromotionsService.price (Tx giả, không cần DB)', ()
   it('mã hết lượt là 409 PROMOTION_EXHAUSTED', async () => {
     await expect(service.price(txWith({ ...rule, maxUses: 1, usedCount: 1 }), 'SAVE10', 120000)).rejects.toMatchObject({ response: { code: 'PROMOTION_EXHAUSTED' } });
   });
-  it('listActive trả danh sách mã còn lượt từ bảng Promotion trong DB', async () => {
-    const activeRule = { ...rule, code: 'GIAM20K', type: 'FIXED' as const, value: 20000, minSubtotal: 80000, maxDiscount: null, maxUses: null, usedCount: 0 };
-    const exhaustedRule = { ...rule, code: 'HETLUOT', maxUses: 5, usedCount: 5 };
+  it('mỗi user chỉ được dùng 1 mã 1 lần: đã dùng rồi là 409 PROMOTION_ALREADY_USED', async () => {
+    const uid = randomUUID();
+    const txUsed = {
+      promotion: { findUnique: async () => rule },
+      order: { findFirst: async () => ({ id: randomUUID() }) },
+    } as unknown as Tx;
+    await expect(service.price(txUsed, 'SAVE10', 120000, uid)).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'PROMOTION_ALREADY_USED' },
+    });
+  });
+  it('listActive trả danh sách mã còn lượt và lọc bỏ mã user hiện tại đã dùng', async () => {
+    const uid = randomUUID();
+    const activeRule = { ...rule, id: randomUUID(), code: 'GIAM20K', type: 'FIXED' as const, value: 20000, minSubtotal: 80000, maxDiscount: null, maxUses: null, usedCount: 0 };
+    const exhaustedRule = { ...rule, id: randomUUID(), code: 'HETLUOT', maxUses: 5, usedCount: 5 };
     const svc = new PromotionsService(
       { resolve: async () => [] } as unknown as CatalogPricingPort,
-      { run: (fn: (tx: Tx) => unknown) => fn({ promotion: { findMany: async () => [activeRule, rule, exhaustedRule] } } as unknown as Tx) } as unknown as UnitOfWork,
+      {
+        run: (fn: (tx: Tx) => unknown) => fn({
+          promotion: { findMany: async () => [activeRule, rule, exhaustedRule] },
+          order: { findMany: async () => [{ promotionId: rule.id }] },
+        } as unknown as Tx),
+      } as unknown as UnitOfWork,
     );
-    const list = await (svc as unknown as { listActive: () => Promise<Array<{ code: string }>> }).listActive();
-    expect(list.map(p => p.code)).toEqual(['GIAM20K', 'SAVE10']);
+    const listAll = await svc.listActive();
+    expect(listAll.map(p => p.code)).toEqual(['GIAM20K', 'SAVE10']);
+    const listForUser = await svc.listActive(uid);
+    expect(listForUser.map(p => p.code)).toEqual(['GIAM20K']);
   });
 });
 

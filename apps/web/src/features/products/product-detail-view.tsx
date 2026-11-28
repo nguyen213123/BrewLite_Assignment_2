@@ -9,7 +9,7 @@ import { formatVnd } from './format';
 import { maxQtyFor, priceSelection, toAddItemInput, validateSelection } from './pricing';
 
 type Props = { product: ProductDetail; onAddToCart: (input: AddItemInput) => AddItemResult };
-type Feedback = { kind: 'ok' | 'error'; text: string } | null;
+type Feedback = { kind: 'ok' | 'error'; text: string; needLogin?: boolean } | null;
 
 const choice = (selected: boolean) =>
   `flex items-center justify-between gap-2 rounded-xl border px-4 py-3 text-left transition ${
@@ -58,7 +58,11 @@ export function ProductDetailView({ product, onAddToCart }: Props) {
     setFeedback(
       result.ok
         ? { kind: 'ok', text: result.message ?? 'Đã thêm vào giỏ hàng.' }
-        : { kind: 'error', text: result.message ?? 'Không thể thêm vào giỏ hàng.' },
+        : {
+            kind: 'error',
+            text: result.message ?? 'Không thể thêm vào giỏ hàng.',
+            needLogin: result.reason === 'UNAUTHENTICATED',
+          },
     );
   }
 
@@ -303,6 +307,14 @@ export function ProductDetailView({ product, onAddToCart }: Props) {
                       className="rounded-full bg-[#6d4c3d] px-4 py-1.5 text-xs font-bold text-white transition hover:bg-[#563a2d]"
                     >
                       Xem giỏ hàng →
+                    </Link>
+                  )}
+                  {feedback.needLogin && (
+                    <Link
+                      href="/login"
+                      className="rounded-full bg-[#6d4c3d] px-4 py-1.5 text-xs font-bold text-white transition hover:bg-[#563a2d]"
+                    >
+                      Đăng nhập ngay →
                     </Link>
                   )}
                 </div>

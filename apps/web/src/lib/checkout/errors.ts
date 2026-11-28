@@ -51,6 +51,8 @@ export function describeCheckoutError(error: unknown): CheckoutErrorInfo {
       return { kind: 'promotion', uncertain: false, message: 'Mã khuyến mãi không hợp lệ, đã hết hạn hoặc đơn chưa đủ điều kiện áp dụng. Hãy kiểm tra lại mã hoặc bỏ mã để tiếp tục.' };
     case 'PROMOTION_EXHAUSTED':
       return { kind: 'promotion', uncertain: false, message: 'Mã khuyến mãi đã hết lượt sử dụng. Hãy bỏ mã để tiếp tục.' };
+    case 'PROMOTION_ALREADY_USED':
+      return { kind: 'promotion', uncertain: false, message: 'Bạn đã sử dụng mã khuyến mãi này rồi. Mỗi tài khoản chỉ được dùng mỗi mã 1 lần.' };
     case 'ORDER_NOT_PAYABLE':
     case 'ORDER_VERSION_CONFLICT':
     case 'INVALID_ORDER_TRANSITION':
