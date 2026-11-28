@@ -112,6 +112,20 @@ type AdminPromotionItem = {
 
 type StaffStatusFilter = 'ALL' | 'ACTIVE' | 'LOCKED';
 
+function toLocalDateTimeInput(input: Date | string): string {
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatAdminDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function AdminPortalContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -160,7 +174,14 @@ function AdminPortalContent() {
   const [promoMinSubtotal, setPromoMinSubtotal] = useState('50000');
   const [promoMaxDiscount, setPromoMaxDiscount] = useState('30000');
   const [promoMaxUses, setPromoMaxUses] = useState('100');
+  const [promoStartsAt, setPromoStartsAt] = useState(() => toLocalDateTimeInput(new Date()));
+  const [promoEndsAt, setPromoEndsAt] = useState(() =>
+    toLocalDateTimeInput(new Date(Date.now() + 1000 * 60 * 60 * 24 * 30)),
+  );
   const [promoBusy, setPromoBusy] = useState(false);
+  const [editingPromoId, setEditingPromoId] = useState<string | null>(null);
+  const [editPromoStartsAt, setEditPromoStartsAt] = useState('');
+  const [editPromoEndsAt, setEditPromoEndsAt] = useState('');
   const [promotionNow, setPromotionNow] = useState(0);
 
   useEffect(() => {
@@ -444,10 +465,18 @@ function AdminPortalContent() {
       setError('Kiểm tra giá trị voucher: tiền từ 0 đến 2 tỷ đồng, phần trăm từ 1 đến 100 và số lượt phải là số nguyên dương.');
       return;
     }
+    const starts = new Date(promoStartsAt);
+    const ends = new Date(promoEndsAt);
+    if (Number.isNaN(starts.getTime()) || Number.isNaN(ends.getTime())) {
+      setError('Vui lòng chọn đầy đủ thời gian bắt đầu và thời gian kết thúc hợp lệ.');
+      return;
+    }
+    if (ends <= starts) {
+      setError('Thời gian kết thúc phải sau thời gian bắt đầu.');
+      return;
+    }
     setPromoBusy(true);
     try {
-      const now = new Date();
-      const ends = new Date(now.getTime() + 1000 * 60 * 60 * 24 * 60);
       const created = await apiPost<AdminPromotionItem>('/auth/admin/promotions', {
         code,
         type: promoType,
@@ -455,7 +484,7 @@ function AdminPortalContent() {
         minSubtotal,
         ...(maxDiscount !== undefined ? { maxDiscount } : {}),
         ...(maxUses !== undefined ? { maxUses } : {}),
-        startsAt: now.toISOString(),
+        startsAt: starts.toISOString(),
         endsAt: ends.toISOString(),
       });
       setPromotions((prev) => [created, ...prev]);
@@ -465,6 +494,60 @@ function AdminPortalContent() {
       setError(err instanceof ApiRequestError ? err.message : 'Không thể tạo mã khuyến mãi.');
     } finally {
       setPromoBusy(false);
+    }
+  }
+
+  function openEditPromotionSchedule(promo: AdminPromotionItem) {
+    setError(null);
+    setEditingPromoId(promo.id);
+    setEditPromoStartsAt(toLocalDateTimeInput(promo.startsAt));
+    setEditPromoEndsAt(toLocalDateTimeInput(promo.endsAt));
+  }
+
+  async function handleSavePromotionSchedule(promo: AdminPromotionItem) {
+    if (busyItemId) return;
+    setError(null);
+    const starts = new Date(editPromoStartsAt);
+    const ends = new Date(editPromoEndsAt);
+    if (Number.isNaN(starts.getTime()) || Number.isNaN(ends.getTime())) {
+      setError('Vui lòng chọn đầy đủ thời gian bắt đầu và kết thúc hợp lệ.');
+      return;
+    }
+    if (ends <= starts) {
+      setError('Thời gian kết thúc phải sau thời gian bắt đầu.');
+      return;
+    }
+    setBusyItemId(promo.id);
+    try {
+      const updated = await apiPatch<{
+        id: string;
+        active: boolean;
+        startsAt: string;
+        endsAt: string;
+        version: number;
+      }>(`/auth/admin/promotions/${promo.id}`, {
+        startsAt: starts.toISOString(),
+        endsAt: ends.toISOString(),
+      });
+      setPromotions((prev) =>
+        prev.map((p) =>
+          p.id === updated.id
+            ? {
+                ...p,
+                active: updated.active,
+                startsAt: updated.startsAt,
+                endsAt: updated.endsAt,
+                version: updated.version,
+              }
+            : p,
+        ),
+      );
+      setEditingPromoId(null);
+      setActionBanner(`Đã cập nhật thời gian hiệu lực cho mã ${promo.code}.`);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Không thể cập nhật thời hạn khuyến mãi.');
+    } finally {
+      setBusyItemId(null);
     }
   }
 
@@ -1363,6 +1446,34 @@ function AdminPortalContent() {
                   </div>
                 )}
 
+                <div>
+                  <label htmlFor="promo-starts-at" className="block text-xs font-bold text-[#4a2e20]">
+                    Thời gian bắt đầu
+                  </label>
+                  <input
+                    id="promo-starts-at"
+                    type="datetime-local"
+                    value={promoStartsAt}
+                    onChange={(e) => setPromoStartsAt(e.target.value)}
+                    required
+                    className="mt-1 block w-full rounded-xl border border-[#decbb4] bg-[#faf6ec] px-3 py-2 text-xs font-bold text-[#4a2e20]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="promo-ends-at" className="block text-xs font-bold text-[#4a2e20]">
+                    Thời gian kết thúc (Hạn dùng)
+                  </label>
+                  <input
+                    id="promo-ends-at"
+                    type="datetime-local"
+                    value={promoEndsAt}
+                    onChange={(e) => setPromoEndsAt(e.target.value)}
+                    required
+                    className="mt-1 block w-full rounded-xl border border-[#decbb4] bg-[#faf6ec] px-3 py-2 text-xs font-bold text-[#4a2e20]"
+                  />
+                </div>
+
                 <button
                   type="submit"
                   disabled={promoBusy}
@@ -1382,59 +1493,126 @@ function AdminPortalContent() {
             <div className="space-y-3">
               {promotions.map((promo) => {
                 const isBusy = busyItemId === promo.id;
+                const isEditingSchedule = editingPromoId === promo.id;
                 const isEffective = promo.active && promotionNow >= new Date(promo.startsAt).getTime()
                   && promotionNow < new Date(promo.endsAt).getTime()
                   && (promo.maxUses === null || promo.usedCount < promo.maxUses);
                 return (
                   <div
                     key={promo.id}
-                    className="flex flex-col justify-between gap-4 rounded-2xl border border-[#e2d2b8] bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+                    className="space-y-3 rounded-2xl border border-[#e2d2b8] bg-white p-5 shadow-xs"
                   >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="rounded-lg bg-[#efe5d4] px-3 py-1 font-mono text-base font-extrabold text-[#4a2e20]">
-                          {promo.code}
-                        </span>
-                        <span className="text-sm font-extrabold text-[#2d6a4f]">
-                          {promo.type === 'PERCENT'
-                            ? `Giảm ${promo.value}%${promo.maxDiscount !== null ? ` (tối đa ${formatVnd(promo.maxDiscount)})` : ''}`
-                            : `Giảm trực tiếp ${formatVnd(promo.value)}`}
-                        </span>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                            isEffective
-                              ? 'bg-[#cbe8d3] text-[#2d6a4f]'
-                              : 'bg-[#fbeaea] text-[#9b2c2c]'
+                    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span className="rounded-lg bg-[#efe5d4] px-3 py-1 font-mono text-base font-extrabold text-[#4a2e20]">
+                            {promo.code}
+                          </span>
+                          <span className="text-sm font-extrabold text-[#2d6a4f]">
+                            {promo.type === 'PERCENT'
+                              ? `Giảm ${promo.value}%${promo.maxDiscount !== null ? ` (tối đa ${formatVnd(promo.maxDiscount)})` : ''}`
+                              : `Giảm trực tiếp ${formatVnd(promo.value)}`}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                              isEffective
+                                ? 'bg-[#cbe8d3] text-[#2d6a4f]'
+                                : 'bg-[#fbeaea] text-[#9b2c2c]'
+                            }`}
+                          >
+                            {!promo.active ? '⏸ Đã tắt'
+                              : promotionNow < new Date(promo.startsAt).getTime() ? '◷ Chưa bắt đầu'
+                              : promotionNow >= new Date(promo.endsAt).getTime() ? '⌛ Đã hết hạn'
+                              : promo.maxUses !== null && promo.usedCount >= promo.maxUses ? 'Đã hết lượt dùng'
+                              : '● Đang hiệu lực'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#7a6254]">
+                          Đơn tối thiểu: <strong>{formatVnd(promo.minSubtotal)}</strong> · Đã dùng:{' '}
+                          <strong>
+                            {promo.usedCount} / {promo.maxUses ?? '∞'}
+                          </strong>
+                        </p>
+                        <p className="text-xs text-[#7a6254]">
+                          🕒 Hiệu lực: <strong>{formatAdminDateTime(promo.startsAt)}</strong> →{' '}
+                          <strong>{formatAdminDateTime(promo.endsAt)}</strong>
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            isEditingSchedule
+                              ? setEditingPromoId(null)
+                              : openEditPromotionSchedule(promo)
+                          }
+                          className="rounded-full border border-[#decbb4] bg-[#faf6ec] px-3.5 py-2 text-xs font-bold text-[#4a2e20] transition hover:bg-[#efe5d4] disabled:opacity-50"
+                        >
+                          {isEditingSchedule ? 'Đóng sửa hạn' : '🕒 Sửa hạn dùng'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleTogglePromotion(promo)}
+                          className={`rounded-full px-4 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                            promo.active
+                              ? 'border border-[#e5b8b8] bg-[#fbeaea] text-[#9b2c2c] hover:bg-[#f5d5d5]'
+                              : 'bg-[#2d6a4f] text-white hover:bg-[#1b4332]'
                           }`}
                         >
-                          {!promo.active ? '⏸ Đã tắt'
-                            : promotionNow < new Date(promo.startsAt).getTime() ? '◷ Chưa bắt đầu'
-                            : promotionNow >= new Date(promo.endsAt).getTime() ? '⌛ Đã hết hạn'
-                            : promo.maxUses !== null && promo.usedCount >= promo.maxUses ? 'Đã hết lượt dùng'
-                            : '● Đang hiệu lực'}
-                        </span>
+                          {promo.active ? '⏸ Tắt khuyến mãi' : '▶ Bật khuyến mãi'}
+                        </button>
                       </div>
-                      <p className="text-xs text-[#7a6254]">
-                        Đơn tối thiểu: <strong>{formatVnd(promo.minSubtotal)}</strong> · Đã dùng:{' '}
-                        <strong>
-                          {promo.usedCount} / {promo.maxUses ?? '∞'}
-                        </strong>{' '}
-                        · Hạn dùng: {new Date(promo.endsAt).toLocaleDateString('vi-VN')}
-                      </p>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleTogglePromotion(promo)}
-                      className={`rounded-full px-4 py-2 text-xs font-bold transition disabled:opacity-50 ${
-                        promo.active
-                          ? 'border border-[#e5b8b8] bg-[#fbeaea] text-[#9b2c2c] hover:bg-[#f5d5d5]'
-                          : 'bg-[#2d6a4f] text-white hover:bg-[#1b4332]'
-                      }`}
-                    >
-                      {promo.active ? '⏸ Tắt khuyến mãi' : '▶ Bật khuyến mãi'}
-                    </button>
+                    {isEditingSchedule && (
+                      <div className="rounded-xl border border-[#e2d2b8] bg-[#faf6ec] p-3.5">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#4a2e20]">
+                              Bắt đầu
+                            </label>
+                            <input
+                              type="datetime-local"
+                              value={editPromoStartsAt}
+                              onChange={(e) => setEditPromoStartsAt(e.target.value)}
+                              className="mt-1 block w-full rounded-lg border border-[#decbb4] bg-white px-2.5 py-1.5 text-xs font-bold text-[#4a2e20]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#4a2e20]">
+                              Kết thúc (Hạn dùng)
+                            </label>
+                            <input
+                              type="datetime-local"
+                              value={editPromoEndsAt}
+                              onChange={(e) => setEditPromoEndsAt(e.target.value)}
+                              className="mt-1 block w-full rounded-lg border border-[#decbb4] bg-white px-2.5 py-1.5 text-xs font-bold text-[#4a2e20]"
+                            />
+                          </div>
+                        </div>
+                        <div className="mt-3 flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setEditingPromoId(null)}
+                            className="rounded-full border border-[#decbb4] bg-white px-3.5 py-1.5 text-xs font-bold text-[#4a2e20] transition hover:bg-[#efe5d4]"
+                          >
+                            Hủy
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleSavePromotionSchedule(promo)}
+                            className="rounded-full bg-[#6d4c3d] px-4 py-1.5 text-xs font-bold text-white transition hover:bg-[#563a2d] disabled:opacity-50"
+                          >
+                            {isBusy ? 'Đang lưu…' : 'Lưu thời hạn'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
